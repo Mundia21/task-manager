@@ -1,0 +1,330 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Task Manager CI/CD stack: private S3 artifact bucket, GitHub CodeConnections source,
+  CodeBuild validation, CodeDeploy EC2 deployment group, and CodePipeline orchestration.
+
+Parameters:
+  GitHubConnectionArn:
+    Type: String
+    Description: ARN of an authenticated/Available GitHub connection created in AWS CodeConnections in this Region.
+
+  GitHubRepository:
+    Type: String
+    Description: GitHub repository in owner/name format, for example candidate/task-manager.
+    AllowedPattern: '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
+    ConstraintDescription: Enter the repository as owner/name.
+
+  GitHubBranch:
+    Type: String
+    Default: main
+    Description: Branch that should trigger the pipeline.
+    AllowedPattern: '^[A-Za-z0-9._/-]+$'
+
+  PipelineName:
+    Type: String
+    Default: TaskManagerPipeline
+    AllowedPattern: '^[A-Za-z0-9][A-Za-z0-9_-]{1,99}$'
+
+Resources:
+  PipelineArtifactBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub 'task-manager-pipeline-artifacts-${AWS::AccountId}-${AWS::Region}'
+      VersioningConfiguration:
+        Status: Enabled
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      Tags:
+        - Key: Project
+          Value: TaskManagerAssessment
+        - Key: Purpose
+          Value: CodePipelineArtifacts
+
+  PipelineArtifactBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref PipelineArtifactBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource:
+              - !GetAtt PipelineArtifactBucket.Arn
+              - !Sub '${PipelineArtifactBucket.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: false
+
+  CodeBuildLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/codebuild/${AWS::StackName}-build'
+      RetentionInDays: 14
+
+  CodeBuildServiceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: codebuild.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: TaskManagerBuildLogsAndArtifacts
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: WriteBuildLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt CodeBuildLogGroup.Arn
+              - Sid: ReadAndWritePipelineArtifacts
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:GetObjectVersion
+                  - s3:PutObject
+                Resource: !Sub '${PipelineArtifactBucket.Arn}/*'
+              - Sid: InspectPipelineArtifactBucket
+                Effect: Allow
+                Action:
+                  - s3:GetBucketAcl
+                  - s3:GetBucketLocation
+                Resource: !GetAtt PipelineArtifactBucket.Arn
+      Tags:
+        - Key: Project
+          Value: TaskManagerAssessment
+
+  TaskManagerBuildProject:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub '${AWS::StackName}-build'
+      Description: Lint PHP, build the Docker image, test Apache configuration, and package the EC2 deployment revision.
+      ServiceRole: !GetAtt CodeBuildServiceRole.Arn
+      Source:
+        Type: CODEPIPELINE
+        BuildSpec: buildspec.yml
+      Artifacts:
+        Type: CODEPIPELINE
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_SMALL
+        Image: aws/codebuild/amazonlinux-x86_64-standard:5.0
+        ImagePullCredentialsType: CODEBUILD
+        PrivilegedMode: true
+        EnvironmentVariables: []
+      LogsConfig:
+        CloudWatchLogs:
+          Status: ENABLED
+          GroupName: !Ref CodeBuildLogGroup
+          StreamName: build
+        S3Logs:
+          Status: DISABLED
+      TimeoutInMinutes: 30
+      QueuedTimeoutInMinutes: 60
+      Tags:
+        - Key: Project
+          Value: TaskManagerAssessment
+
+  CodeDeployServiceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: codedeploy.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSCodeDeployRole
+      Tags:
+        - Key: Project
+          Value: TaskManagerAssessment
+
+  TaskManagerCodeDeployApplication:
+    Type: AWS::CodeDeploy::Application
+    Properties:
+      ApplicationName: !Sub '${AWS::StackName}-application'
+      ComputePlatform: Server
+      Tags:
+        - Key: Project
+          Value: TaskManagerAssessment
+
+  TaskManagerDeploymentGroup:
+    Type: AWS::CodeDeploy::DeploymentGroup
+    Properties:
+      ApplicationName: !Ref TaskManagerCodeDeployApplication
+      DeploymentGroupName: !Sub '${AWS::StackName}-ec2'
+      ServiceRoleArn: !GetAtt CodeDeployServiceRole.Arn
+      DeploymentConfigName: CodeDeployDefault.OneAtATime
+      DeploymentStyle:
+        DeploymentType: IN_PLACE
+        DeploymentOption: WITHOUT_TRAFFIC_CONTROL
+      Ec2TagFilters:
+        - Key: DeploymentTarget
+          Value: task-manager-ec2
+          Type: KEY_AND_VALUE
+      AutoRollbackConfiguration:
+        Enabled: true
+        Events:
+          - DEPLOYMENT_FAILURE
+      Tags:
+        - Key: Project
+          Value: TaskManagerAssessment
+
+  CodePipelineServiceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: codepipeline.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: TaskManagerPipelineActions
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: UseOnlyConfiguredGitHubConnection
+                Effect: Allow
+                Action:
+                  - codeconnections:UseConnection
+                  - codestar-connections:UseConnection
+                Resource: !Ref GitHubConnectionArn
+              - Sid: ReadAndWritePipelineArtifacts
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:GetObjectVersion
+                  - s3:PutObject
+                Resource: !Sub '${PipelineArtifactBucket.Arn}/*'
+              - Sid: InspectPipelineArtifactBucket
+                Effect: Allow
+                Action:
+                  - s3:GetBucketAcl
+                  - s3:GetBucketLocation
+                  - s3:GetBucketVersioning
+                Resource: !GetAtt PipelineArtifactBucket.Arn
+              - Sid: StartAndInspectBuild
+                Effect: Allow
+                Action:
+                  - codebuild:StartBuild
+                  - codebuild:BatchGetBuilds
+                Resource: !GetAtt TaskManagerBuildProject.Arn
+              - Sid: DeployWithCodeDeploy
+                Effect: Allow
+                Action:
+                  - codedeploy:CreateDeployment
+                  - codedeploy:GetApplication
+                  - codedeploy:GetApplicationRevision
+                  - codedeploy:GetDeployment
+                  - codedeploy:GetDeploymentConfig
+                  - codedeploy:GetDeploymentGroup
+                  - codedeploy:RegisterApplicationRevision
+                Resource: '*'
+      Tags:
+        - Key: Project
+          Value: TaskManagerAssessment
+
+  TaskManagerPipeline:
+    Type: AWS::CodePipeline::Pipeline
+    DependsOn:
+      - PipelineArtifactBucketPolicy
+    Properties:
+      Name: !Ref PipelineName
+      RoleArn: !GetAtt CodePipelineServiceRole.Arn
+      ArtifactStore:
+        Type: S3
+        Location: !Ref PipelineArtifactBucket
+      Stages:
+        - Name: Source
+          Actions:
+            - Name: GitHubSource
+              RunOrder: 1
+              ActionTypeId:
+                Category: Source
+                Owner: AWS
+                Provider: CodeStarSourceConnection
+                Version: '1'
+              Configuration:
+                ConnectionArn: !Ref GitHubConnectionArn
+                FullRepositoryId: !Ref GitHubRepository
+                BranchName: !Ref GitHubBranch
+                OutputArtifactFormat: CODE_ZIP
+              OutputArtifacts:
+                - Name: SourceArtifact
+        - Name: Build
+          Actions:
+            - Name: BuildAndTest
+              RunOrder: 1
+              ActionTypeId:
+                Category: Build
+                Owner: AWS
+                Provider: CodeBuild
+                Version: '1'
+              Configuration:
+                ProjectName: !Ref TaskManagerBuildProject
+              InputArtifacts:
+                - Name: SourceArtifact
+              OutputArtifacts:
+                - Name: BuildArtifact
+        - Name: Deploy
+          Actions:
+            - Name: DeployToEC2
+              RunOrder: 1
+              ActionTypeId:
+                Category: Deploy
+                Owner: AWS
+                Provider: CodeDeploy
+                Version: '1'
+              Configuration:
+                ApplicationName: !Ref TaskManagerCodeDeployApplication
+                DeploymentGroupName: !Ref TaskManagerDeploymentGroup
+              InputArtifacts:
+                - Name: BuildArtifact
+      Tags:
+        - Key: Project
+          Value: TaskManagerAssessment
+
+Outputs:
+  PipelineName:
+    Description: Name of the GitHub-to-EC2 CI/CD pipeline.
+    Value: !Ref TaskManagerPipeline
+
+  PipelineArtifactBucketName:
+    Description: Private S3 bucket used for CodePipeline artifacts.
+    Value: !Ref PipelineArtifactBucket
+
+  BuildProjectName:
+    Description: CodeBuild project used by the pipeline.
+    Value: !Ref TaskManagerBuildProject
+
+  CodeDeployApplicationName:
+    Description: CodeDeploy application for EC2 in-place deployment.
+    Value: !Ref TaskManagerCodeDeployApplication
+
+  CodeDeployDeploymentGroupName:
+    Description: CodeDeploy deployment group targeting the tagged Task Manager EC2 instance.
+    Value: !Ref TaskManagerDeploymentGroup

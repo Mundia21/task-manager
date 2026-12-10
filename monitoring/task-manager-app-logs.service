@@ -1,0 +1,15 @@
+[Unit]
+Description=Forward Task Manager PHP/Apache container logs to systemd journal
+After=docker.service
+Requires=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStartPre=/bin/bash -c 'until /usr/bin/docker inspect task-manager-app >/dev/null 2>&1; do sleep 3; done'
+ExecStart=/usr/bin/docker logs --follow --since=1s task-manager-app
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

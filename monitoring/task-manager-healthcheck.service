@@ -1,0 +1,10 @@
+[Unit]
+Description=Check Task Manager application and database health
+After=network-online.target docker.service nginx.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/task-manager-healthcheck.sh
+User=root
+Group=root

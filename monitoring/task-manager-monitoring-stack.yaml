@@ -1,0 +1,261 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Task Manager SRE monitoring: CloudWatch alarms for EC2 CPU/status checks,
+  CloudWatch Agent memory/disk metrics, application/database health, an SNS alert
+  topic, and a CloudWatch dashboard. Log groups are created by the agent with
+  14-day retention using the EC2 role's scoped permissions.
+
+Parameters:
+  InstanceId:
+    Type: String
+    Description: Existing Task Manager EC2 instance ID created by the Task 5 stack.
+    AllowedPattern: '^i-[0-9a-f]{8,17}$'
+    ConstraintDescription: Enter an EC2 instance ID such as i-0123456789abcdef0.
+
+  AlertEmail:
+    Type: String
+    Default: ''
+    Description: Optional email address for SNS alarm notifications. The recipient must confirm the subscription.
+    AllowedPattern: '^$|^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'
+    ConstraintDescription: Enter a valid email address or leave blank.
+
+Conditions:
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, '']]
+
+Resources:
+  TaskManagerAlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: Task Manager SRE alerts
+      TopicName: !Sub '${AWS::StackName}-alerts'
+      Tags:
+        - Key: Project
+          Value: TaskManagerAssessment
+
+  TaskManagerAlertTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics:
+        - !Ref TaskManagerAlertTopic
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowCloudWatchAlarmsToPublish
+            Effect: Allow
+            Principal:
+              Service: cloudwatch.amazonaws.com
+            Action: sns:Publish
+            Resource: !Ref TaskManagerAlertTopic
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:*'
+
+  TaskManagerAlertEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+      TopicArn: !Ref TaskManagerAlertTopic
+
+  CpuHighAlarm:
+    Type: AWS::CloudWatch::Alarm
+    DependsOn: TaskManagerAlertTopicPolicy
+    Properties:
+      AlarmName: !Sub '${AWS::StackName}-cpu-high'
+      AlarmDescription: Average EC2 CPU utilization is above 80 percent for 2 of 3 five-minute periods.
+      Namespace: AWS/EC2
+      MetricName: CPUUtilization
+      Dimensions:
+        - Name: InstanceId
+          Value: !Ref InstanceId
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 3
+      DatapointsToAlarm: 2
+      Threshold: 80
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref TaskManagerAlertTopic
+      OKActions:
+        - !Ref TaskManagerAlertTopic
+
+  InstanceStatusCheckFailedAlarm:
+    Type: AWS::CloudWatch::Alarm
+    DependsOn: TaskManagerAlertTopicPolicy
+    Properties:
+      AlarmName: !Sub '${AWS::StackName}-instance-status-check-failed'
+      AlarmDescription: EC2 instance or underlying system status check has failed for two consecutive one-minute periods.
+      Namespace: AWS/EC2
+      MetricName: StatusCheckFailed
+      Dimensions:
+        - Name: InstanceId
+          Value: !Ref InstanceId
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 2
+      DatapointsToAlarm: 2
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: breaching
+      AlarmActions:
+        - !Ref TaskManagerAlertTopic
+      OKActions:
+        - !Ref TaskManagerAlertTopic
+
+  MemoryHighAlarm:
+    Type: AWS::CloudWatch::Alarm
+    DependsOn: TaskManagerAlertTopicPolicy
+    Properties:
+      AlarmName: !Sub '${AWS::StackName}-memory-high'
+      AlarmDescription: EC2 memory usage is above 85 percent for 3 of 5 one-minute periods.
+      Namespace: CWAgent
+      MetricName: mem_used_percent
+      Dimensions:
+        - Name: InstanceId
+          Value: !Ref InstanceId
+      Statistic: Average
+      Period: 60
+      EvaluationPeriods: 5
+      DatapointsToAlarm: 3
+      Threshold: 85
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: breaching
+      AlarmActions:
+        - !Ref TaskManagerAlertTopic
+      OKActions:
+        - !Ref TaskManagerAlertTopic
+
+  DiskHighAlarm:
+    Type: AWS::CloudWatch::Alarm
+    DependsOn: TaskManagerAlertTopicPolicy
+    Properties:
+      AlarmName: !Sub '${AWS::StackName}-disk-high'
+      AlarmDescription: Root filesystem usage is above 85 percent for 3 of 5 one-minute periods.
+      Namespace: CWAgent
+      MetricName: disk_used_percent
+      Dimensions:
+        - Name: InstanceId
+          Value: !Ref InstanceId
+      Statistic: Average
+      Period: 60
+      EvaluationPeriods: 5
+      DatapointsToAlarm: 3
+      Threshold: 85
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: breaching
+      AlarmActions:
+        - !Ref TaskManagerAlertTopic
+      OKActions:
+        - !Ref TaskManagerAlertTopic
+
+  ApplicationHealthFailedAlarm:
+    Type: AWS::CloudWatch::Alarm
+    DependsOn: TaskManagerAlertTopicPolicy
+    Properties:
+      AlarmName: !Sub '${AWS::StackName}-application-health-failed'
+      AlarmDescription: The Task Manager health endpoint failed to confirm both the PHP application and MySQL database are healthy for two consecutive one-minute periods, or the health publisher stopped reporting.
+      Namespace: TaskManager/Application
+      MetricName: HealthStatus
+      Dimensions:
+        - Name: InstanceId
+          Value: !Ref InstanceId
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 2
+      DatapointsToAlarm: 2
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions:
+        - !Ref TaskManagerAlertTopic
+      OKActions:
+        - !Ref TaskManagerAlertTopic
+
+  TaskManagerDashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub '${AWS::StackName}-dashboard'
+      DashboardBody: !Sub |
+        {
+          "widgets": [
+            {
+              "type": "metric",
+              "x": 0, "y": 0, "width": 12, "height": 6,
+              "properties": {
+                "title": "EC2 CPU utilization",
+                "view": "timeSeries",
+                "region": "${AWS::Region}",
+                "stat": "Average",
+                "period": 300,
+                "metrics": [["AWS/EC2", "CPUUtilization", "InstanceId", "${InstanceId}"]]
+              }
+            },
+            {
+              "type": "metric",
+              "x": 12, "y": 0, "width": 12, "height": 6,
+              "properties": {
+                "title": "EC2 memory and root disk usage",
+                "view": "timeSeries",
+                "region": "${AWS::Region}",
+                "stat": "Average",
+                "period": 60,
+                "metrics": [
+                  ["CWAgent", "mem_used_percent", "InstanceId", "${InstanceId}"],
+                  ["CWAgent", "disk_used_percent", "InstanceId", "${InstanceId}"]
+                ]
+              }
+            },
+            {
+              "type": "metric",
+              "x": 0, "y": 6, "width": 12, "height": 6,
+              "properties": {
+                "title": "Task Manager application and database health (1 = healthy, 0 = unhealthy)",
+                "view": "timeSeries",
+                "region": "${AWS::Region}",
+                "stat": "Minimum",
+                "period": 60,
+                "yAxis": {"left": {"min": 0, "max": 1}},
+                "metrics": [["TaskManager/Application", "HealthStatus", "InstanceId", "${InstanceId}"]]
+              }
+            },
+            {
+              "type": "metric",
+              "x": 12, "y": 6, "width": 12, "height": 6,
+              "properties": {
+                "title": "EC2 status check failures",
+                "view": "timeSeries",
+                "region": "${AWS::Region}",
+                "stat": "Maximum",
+                "period": 60,
+                "metrics": [["AWS/EC2", "StatusCheckFailed", "InstanceId", "${InstanceId}"]]
+              }
+            }
+          ]
+        }
+
+Outputs:
+  AlertTopicArn:
+    Description: SNS topic receiving CloudWatch alarm state changes.
+    Value: !Ref TaskManagerAlertTopic
+
+  DashboardName:
+    Description: CloudWatch dashboard containing the application and EC2 metrics.
+    Value: !Sub '${AWS::StackName}-dashboard'
+
+  DashboardConsoleUrl:
+    Description: Open this URL in the same AWS account and Region.
+    Value: !Sub 'https://${AWS::Region}.console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards:name=${AWS::StackName}-dashboard'
+
+  AlarmNames:
+    Description: Names of the alarms created by this stack.
+    Value: !Join
+      - ', '
+      - - !Ref CpuHighAlarm
+        - !Ref InstanceStatusCheckFailedAlarm
+        - !Ref MemoryHighAlarm
+        - !Ref DiskHighAlarm
+        - !Ref ApplicationHealthFailedAlarm

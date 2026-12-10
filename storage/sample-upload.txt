@@ -1,0 +1,5 @@
+Savannah Informatics DevOps Engineer Take-Home Assessment
+Task 4: Cloud storage and networking
+
+This harmless sample object is used to demonstrate an S3 upload and download
+using the AWS CLI. It contains no credentials or personal information.

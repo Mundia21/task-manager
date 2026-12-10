@@ -1,0 +1,40 @@
+version: 0.2
+
+phases:
+  install:
+    runtime-versions:
+      php: 8.3
+    commands:
+      - php --version
+      - docker --version
+  pre_build:
+    commands:
+      - echo "Running PHP syntax checks..."
+      - for php_file in app/*.php; do php -l "$php_file"; done
+      - test ! -f .env || (echo "ERROR: .env must never be committed to the repository." && exit 1)
+      - test -f appspec.yml
+      - for script in monitoring/*.sh; do bash -n "$script"; done
+      - python3 -m json.tool monitoring/amazon-cloudwatch-agent.json >/dev/null
+  build:
+    commands:
+      - echo "Building the Task Manager Docker image for CI validation..."
+      - docker info
+      - docker build --pull --tag task-manager:assessment .
+      - docker run --rm --entrypoint php task-manager:assessment -l /var/www/html/index.php
+      - docker run --rm --entrypoint php task-manager:assessment -l /var/www/html/db.php
+      - docker run --rm --entrypoint php task-manager:assessment -l /var/www/html/health.php
+      - docker run --rm --entrypoint apache2ctl task-manager:assessment configtest
+      - echo "Preparing the CodeDeploy revision bundle..."
+      - rm -rf deployment-bundle
+      - mkdir -p deployment-bundle
+      - cp -a Dockerfile compose.yaml appspec.yml app database docker scripts nginx monitoring deployment-bundle/
+      - docker save task-manager:assessment --output deployment-bundle/task-manager-image.tar
+  post_build:
+    commands:
+      - echo "Deployment bundle prepared. It contains no runtime .env file or credentials."
+
+artifacts:
+  base-directory: deployment-bundle
+  files:
+    - '**/*'
+  discard-paths: no

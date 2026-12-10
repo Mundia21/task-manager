@@ -1,0 +1,12 @@
+[Unit]
+Description=Run Task Manager health check every minute
+
+[Timer]
+OnBootSec=90sec
+OnUnitActiveSec=60sec
+AccuracySec=10sec
+Persistent=true
+Unit=task-manager-healthcheck.service
+
+[Install]
+WantedBy=timers.target
