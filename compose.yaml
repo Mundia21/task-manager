@@ -1,0 +1,45 @@
+services:
+  app:
+    container_name: task-manager-app
+    image: task-manager:assessment
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:80"
+    environment:
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_NAME: ${DB_NAME:?Set DB_NAME in your .env file}
+      DB_USER: ${DB_USER:?Set DB_USER in your .env file}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in your .env file}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    container_name: task-manager-db
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:?Set DB_NAME in your .env file}
+      MYSQL_USER: ${DB_USER:?Set DB_USER in your .env file}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in your .env file}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Set DB_ROOT_PASSWORD in your .env file}
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./database/init.sql:/docker-entrypoint-initdb.d/001-init.sql:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - mysqladmin ping --protocol=tcp --host=127.0.0.1 --user=root --password="$${MYSQL_ROOT_PASSWORD}" --silent
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+    # Do not publish MySQL's port to the host. The app reaches it over
+    # the private Compose network using the service name "db".
+
+volumes:
+  mysql_data:
