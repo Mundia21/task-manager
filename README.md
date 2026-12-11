@@ -15,7 +15,6 @@ A small PHP and MySQL task-management application for the Savannah Informatics D
 ## Requirements
 
 - PHP 8.1 or later
-- PHP PDO MySQL extension (`pdo_mysql`)
 - MySQL 8.x or a compatible MySQL/MariaDB server
 
 ## Run locally with XAMPP
@@ -109,13 +108,13 @@ The CI/CD preparation adds a GitHub CodeConnections source, CodePipeline, CodeBu
 - `infrastructure/cloudformation/deploy-pipeline-stack.sh` — pipeline stack deployment helper.
 - `docs/task-6-cicd.md` — setup, deployment, verification and troubleshooting guide.
 
-Use the updated Task 5 CloudFormation template before Task 6: it installs Docker, Compose and the CodeDeploy agent, adds the `DeploymentTarget=task-manager-ec2` tag, and scopes EC2 S3 read access to the CodeDeploy resource-kit and pipeline artifact buckets. Create the first runtime file at `/opt/task-manager/shared/.env` on EC2; it must stay out of GitHub and pipeline artifacts.
+
 
 **Region note:** AWS currently does not support the GitHub CodeConnections source action in `af-south-1` (Cape Town). Use a supported Region such as `eu-west-1` for the EC2 stack, S3 buckets, GitHub connection and pipeline. Actual GitHub authorization and AWS deployments remain pending until those accounts are available.
 
 ## Master execution checklist
 
-For the recommended end-to-end run order, terminal locations, deployment commands, verification steps, evidence list, and cleanup order, see [`docs/master-execution-checklist.md`](docs/master-execution-checklist.md). Use the latest combined project bundle and follow that checklist rather than mixing older task ZIPs.
+
 
 ## Task 7 — SRE monitoring and alerting
 
@@ -130,6 +129,5 @@ The Task 7 preparation adds AWS CloudWatch monitoring for EC2, the PHP applicati
 - `monitoring/incident-response-worksheet.md` — prompts for the candidate to write their own incident-response procedure.
 - `docs/task-7-sre-monitoring.md` — full deployment and verification guide.
 
-The updated Task 5 CloudFormation template adds scoped IAM permissions for the `CWAgent` and `TaskManager/Application` metric namespaces and `/task-manager/` CloudWatch Logs groups. The CodeBuild artifact now includes the `monitoring/` directory so CodeDeploy can place it under `/opt/task-manager/current/monitoring/`.
 
 Install the agent only after the first successful application deployment. Verify that metrics and logs are flowing before creating the alarm stack, because its missing-data alarms assume telemetry has started. The candidate must write the incident-response procedures and AI reflection answers themselves, as required by the assessment.
