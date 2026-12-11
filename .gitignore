@@ -1,0 +1,23 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Operating system / editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Logs
+*.log
+
+# Later deployment / infrastructure state files
+*.pem
+*.key
+*.tfstate
+*.tfstate.*
+.terraform/
+
+# Generated files downloaded from S3 during Task 4 verification
+storage/downloaded/
