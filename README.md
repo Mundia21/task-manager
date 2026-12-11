@@ -130,4 +130,4 @@ The Task 7 preparation adds AWS CloudWatch monitoring for EC2, the PHP applicati
 - `docs/task-7-sre-monitoring.md` — full deployment and verification guide.
 
 
-Install the agent only after the first successful application deployment. Verify that metrics and logs are flowing before creating the alarm stack, because its missing-data alarms assume telemetry has started. The candidate must write the incident-response procedures and AI reflection answers themselves, as required by the assessment.
+
