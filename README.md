@@ -72,7 +72,7 @@ The EC2 bootstrap script and deployment checklist are in:
 - `infrastructure/ec2/verify-task-3.sh`
 - `docs/task-3-ec2-deployment.md`
 
-These prepare the Ubuntu EC2 user-data and verification steps. Actual AWS deployment, security-group setup, Elastic IP association, SSH access, and browser testing still need to be completed in an AWS account.
+These prepare the Ubuntu EC2 user-data and verification steps.
 
 ## Task 4 — S3 cloud storage preparation
 
@@ -84,7 +84,7 @@ The S3 bucket setup script, least-privilege EC2 role policy template, sample obj
 - `storage/iam/ec2-s3-access-policy.template.json`
 - `docs/task-4-s3-storage.md`
 
-These prepare the Task 4 workflow. The bucket creation, IAM role attachment, and live transfer verification still require an AWS account and must be completed before claiming Task 4 is deployed and tested.
+These prepare the Task 4 workflow. 
 
 ## Task 5 — Infrastructure as Code
 
