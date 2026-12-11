@@ -1,5 +1,5 @@
 # Use the official PHP image with Apache. PHP 8.3 satisfies the app's PHP 8.1+ requirement.
-FROM php:8.3-apache-bookworm
+FROM public.ecr.aws/docker/library/php:8.3-apache-bookworm
 
 # Install the PDO driver required for MySQL connectivity.
 RUN docker-php-ext-install -j"$(nproc)" pdo_mysql
