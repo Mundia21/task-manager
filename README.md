@@ -49,6 +49,46 @@ Open `/health.php` relative to the app directory. It returns HTTP 200 when the a
 - Keep the database off the public internet.
 - Use HTTPS when exposing the application beyond local development.
 
+# Master execution roadmap
+## 1. Task 1 — Git and GitHub
+   
+   Prepare the project, initialize Git, create my GitHub repository, make meaningful commits and push main.
+   
+## 2. AWS account preparation
+   
+   Secure the AWS account, choose a region, configure a budget and create an EC2 key pair.
+   
+## 3. Task 4 — Create S3 bucket
+   
+   Create my private assessment bucket before deploying EC2. This allows CloudFormation to configure the EC2 S3 permissions automatically.
+   
+## 4. Tasks 3 and 5 — EC2 and CloudFormation
+   
+   Deploy one CloudFormation stack that creates the VPC, subnet, networking, security group, Ubuntu instance, IAM role and Elastic IP.
+   One EC2 instance for both tasks
+   
+## 5. Task 3 — Verify cloud infrastructure
+   
+   Test SSH, Nginx, HTTP, firewall rules and static IP.
+   
+## 6. Task 2 — Docker
+   
+   Transfer the application to EC2, create its environment file, build the image and run PHP and MySQL containers.
+   
+## 7. Task 4 — S3 upload and retrieval
+   
+   Use the EC2 IAM role to upload, download and verify the sample file.
+   
+## 8. Task 6 — CI/CD
+   
+   Authorize GitHub, deploy CodePipeline, execute CodeBuild and deploy through CodeDeploy.
+   
+## 9. Task 7 — SRE
+   
+   Install CloudWatch Agent, verify metrics and logs, deploy alarms and dashboard, and confirm email notifications.
+
+
+
 ## Run with Docker Compose
 
 The project includes a Dockerfile and Compose configuration for running the PHP application and MySQL in separate containers.
@@ -94,8 +134,7 @@ The CloudFormation template provisions the Task 3 EC2 server and supporting VPC,
 - `infrastructure/cloudformation/deploy-stack.sh`
 - `docs/task-5-cloudformation.md`
 
-Use this CloudFormation stack as the single source of truth for the Task 3 EC2 environment. Do not separately launch a second EC2 instance for Task 3 if you deploy this stack. Live stack creation and verification still require AWS account access.
-
+Use this CloudFormation stack as the single source of truth for the Task 3 EC2 environment. 
 
 ## Task 6 — CI/CD with GitHub and AWS
 
@@ -112,7 +151,7 @@ The CI/CD preparation adds a GitHub CodeConnections source, CodePipeline, CodeBu
 
 **Region note:** AWS currently does not support the GitHub CodeConnections source action in `af-south-1` (Cape Town). Use a supported Region such as `eu-west-1` for the EC2 stack, S3 buckets, GitHub connection and pipeline. Actual GitHub authorization and AWS deployments remain pending until those accounts are available.
 
-## Master execution checklist
+
 
 
 
