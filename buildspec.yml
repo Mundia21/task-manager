@@ -11,7 +11,7 @@ phases:
     commands:
       - echo "Running PHP syntax checks..."
       - for php_file in app/*.php; do php -l "$php_file"; done
-      - test ! -f .env || (echo "ERROR: .env must never be committed to the repository." && exit 1)
+      - 'test ! -f .env || (echo "ERROR: .env must never be committed to the repository." && exit 1)'
       - test -f appspec.yml
       - for script in monitoring/*.sh; do bash -n "$script"; done
       - python3 -m json.tool monitoring/amazon-cloudwatch-agent.json >/dev/null
