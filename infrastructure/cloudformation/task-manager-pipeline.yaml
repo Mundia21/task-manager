@@ -96,7 +96,7 @@ Resources:
                 Action:
                   - logs:CreateLogStream
                   - logs:PutLogEvents
-                Resource: !GetAtt CodeBuildLogGroup.Arn
+                Resource: !Sub '${CodeBuildLogGroup.Arn}:*'
               - Sid: ReadAndWritePipelineArtifacts
                 Effect: Allow
                 Action:
